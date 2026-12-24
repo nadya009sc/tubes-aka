@@ -113,6 +113,20 @@ func menuBenchmark(data []float64) {
 	fmt.Println("\nMengukur... mohon tunggu.")
 	hasilTerakhir = RunBenchmark(data, ukuran, iter, rek, linear, 60*time.Millisecond, nil)
 	PrintTable(hasilTerakhir)
+	CetakGrafikASCII(hasilTerakhir)
+}
+
+func menuEkspor() {
+	if hasilTerakhir == nil {
+		fmt.Println("Belum ada hasil benchmark. Jalankan menu 2 dulu.")
+		return
+	}
+	err := EksporHTML(hasilTerakhir, "hasil_benchmark.html", "hasil_benchmark.csv")
+	if err != nil {
+		fmt.Println("Gagal ekspor:", err)
+		return
+	}
+	fmt.Println("Tersimpan: hasil_benchmark.html (buka di browser) dan hasil_benchmark.csv")
 }
 
 func jalankanMenu(data, sorted []float64) {
@@ -124,6 +138,7 @@ func jalankanMenu(data, sorted []float64) {
 		fmt.Printf("  Dataset: %d data | pH %.2f - %.2f\n", len(sorted), sorted[0], sorted[len(sorted)-1])
 		fmt.Println("\n  1. Cari sampel pada rentang pH")
 		fmt.Println("  2. Benchmark running time (tabel)")
+		fmt.Println("  3. Ekspor hasil terakhir (grafik HTML dan CSV)")
 		fmt.Println("  0. Keluar")
 
 		switch tanya("\nPilihan: ") {
@@ -131,6 +146,8 @@ func jalankanMenu(data, sorted []float64) {
 			menuCari(sorted)
 		case "2":
 			menuBenchmark(data)
+		case "3":
+			menuEkspor()
 		case "0":
 			fmt.Println("Sampai jumpa!")
 			return
