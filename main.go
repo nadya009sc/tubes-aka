@@ -1,7 +1,9 @@
 package main
 
-import "fmt"
-
+import (
+	"fmt"
+	"os"
+)
 
 func main() {
 	// membaca dataset
@@ -14,10 +16,14 @@ func main() {
 
 	fmt.Println("Jumlah data:", len(data))
 
-	// mengurutkan data menggunakan merge sort
 	sorted := mergeSort(data)
 
-	fmt.Println("\nData berhasil diurutkan!")
+	if len(os.Args) > 1 && os.Args[1] == "web" {
+		if err := StartServer(data, sorted, ":8080"); err != nil {
+			fmt.Println("Server berhenti:", err)
+		}
+		return
+	}
 
 	jalankanMenu(data, sorted)
 }

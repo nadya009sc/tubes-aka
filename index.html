@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Binary Search pH - Iteratif vs Rekursif</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 900px; margin: 24px auto; padding: 0 16px; color: #1f2937; }
+  h1 { font-size: 22px; margin-bottom: 4px; }
+  .sub { color: #6b7280; margin-bottom: 16px; }
+  .tabs button { padding: 8px 16px; border: 1px solid #d1d5db; background: #f9fafb; cursor: pointer; }
+  .tabs button.aktif { background: #2563eb; color: white; border-color: #2563eb; }
+  .panel { display: none; border: 1px solid #d1d5db; padding: 16px; margin-top: -1px; }
+  .panel.aktif { display: block; }
+  label { margin-right: 12px; }
+  input[type=text], input[type=number] { padding: 6px; border: 1px solid #d1d5db; border-radius: 4px; }
+  button.aksi { padding: 8px 16px; background: #16a34a; color: white; border: 0; border-radius: 4px; cursor: pointer; }
+  button.aksi:disabled { background: #9ca3af; }
+  table { border-collapse: collapse; margin-top: 12px; width: 100%; }
+  th, td { border: 1px solid #d1d5db; padding: 6px 10px; text-align: right; }
+  th { background: #f3f4f6; }
+  .baris { margin: 10px 0; }
+  .error { color: #b91c1c; }
+  .kartu { border: 1px solid #d1d5db; border-radius: 6px; padding: 10px; margin-top: 10px; }
+  .catatan { color: #6b7280; font-size: 13px; }
+</style>
+</head>
+<body>
+
+<h1>Pencarian Rentang pH dengan Binary Search</h1>
+<div class="sub" id="info">Memuat info dataset...</div>
+
+<div class="tabs">
+  <button id="tab-cari" class="aktif" onclick="tampil('cari')">Cari Sampel</button>
+  <button id="tab-bench" onclick="tampil('bench')">Benchmark Running Time</button>
+</div>
+
+<!-- PANEL 1: cari sampel -->
+<div id="panel-cari" class="panel aktif">
+  <div class="baris">
+    <b>Algoritma:</b>
+    <label><input type="radio" name="algo" value="iter"> Iteratif</label>
+    <label><input type="radio" name="algo" value="rec"> Rekursif</label>
+    <label><input type="radio" name="algo" value="both" checked> Keduanya</label>
+  </div>
+  <div class="baris">
+    pH minimum <input type="number" id="lo" value="5.5" step="0.1" min="0" max="14">
+    pH maksimum <input type="number" id="hi" value="6.5" step="0.1" min="0" max="14">
+    <button class="aksi" onclick="cari()">Cari</button>
+  </div>
+  <div id="hasil-cari"></div>
+</div>
+
+<!-- PANEL 2: benchmark -->
+<div id="panel-bench" class="panel">
+  <div class="baris">
+    <b>Algoritma:</b>
+    <label><input type="checkbox" id="b-iter" checked> Iteratif</label>
+    <label><input type="checkbox" id="b-rec" checked> Rekursif</label>
+    <label><input type="checkbox" id="b-lin" checked> Linear (pembanding)</label>
+  </div>
+  <div class="baris">
+    Ukuran input (n), pisah koma:
+    <input type="text" id="ukuran" size="50" value="1000,10000,100000,500000,1000000">
+  </div>
+  <div class="baris">
+    Contoh:
+    <button onclick="isi('1000,10000,100000')">Cepat</button>
+    <button onclick="isi('1000,5000,10000,50000,100000,250000,500000,750000,1000000')">Lengkap</button>
+  </div>
+  <button class="aksi" id="btn-bench" onclick="benchmark()">Jalankan Benchmark</button>
+  <span id="status"></span>
+  <div id="hasil-bench"></div>
+</div>
+
+<script>
+// ---------- BAGIAN A: variabel dan fungsi bantu ----------
+let hasilTerakhir = [];
+let skala = 'log';
+
+function tampil(nama) {
+  for (const p of ['cari', 'bench']) {
+    document.getElementById('panel-' + p).classList.toggle('aktif', p === nama);
+    document.getElementById('tab-' + p).classList.toggle('aktif', p === nama);
+  }
+}
+
+function isi(teks) { document.getElementById('ukuran').value = teks; }
+
+function fmtNs(v) {
+  if (v === null || v === undefined) return '-';
+  if (v >= 1e6) return (v / 1e6).toFixed(2) + ' ms';
+  if (v >= 1e3) return (v / 1e3).toFixed(2) + ' µs';
+  return v.toFixed(1) + ' ns';
+}
+
+async function panggil(alamat, isiPermintaan) {
+  const resp = await fetch(alamat, {
+    method: isiPermintaan ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json' },
+    body: isiPermintaan ? JSON.stringify(isiPermintaan) : undefined
+  });
+  const data = await resp.json();
+  if (!resp.ok) throw new Error(data.error || 'Terjadi kesalahan');
+  return data;
+}
+
+// info dataset di bagian atas halaman
+panggil('/api/info').then(d => {
+  document.getElementById('info').textContent =
+    `Dataset: ${d.rows} data | pH ${d.minPh.toFixed(2)} - ${d.maxPh.toFixed(2)}`;
+}).catch(() => {
+  document.getElementById('info').textContent = 'Gagal memuat info dataset';
+});
+
+// ---------- BAGIAN B: cari sampel ----------
+async function cari() {
+  const out = document.getElementById('hasil-cari');
+  const algo = document.querySelector('input[name=algo]:checked').value;
+  const lo = parseFloat(document.getElementById('lo').value);
+  const hi = parseFloat(document.getElementById('hi').value);
+  try {
+    const d = await panggil('/api/cari', { algo, lo, hi });
+    let html = '';
+    for (const h of d.results) {
+      html += `<div class="kartu"><b>${h.name}</b>: indeks [${h.from}, ${h.to}) | <b>${h.count}</b> sampel | ${fmtNs(h.ns)} per pencarian`;
+      if (h.samples.length) {
+        html += '<table><tr><th>Indeks</th><th>pH</th></tr>';
+        for (const s of h.samples) html += `<tr><td>${s.index}</td><td>${s.ph.toFixed(3)}</td></tr>`;
+        html += '</table>';
+        if (h.count > h.samples.length) html += `<div class="catatan">... dan ${h.count - h.samples.length} sampel lainnya</div>`;
+      }
+      html += '</div>';
+    }
+    html += `<div class="kartu">Cek linear (pembanding): ${d.linearCount} sampel</div>`;
+    out.innerHTML = html;
+  } catch (e) {
+    out.innerHTML = `<p class="error">${e.message}</p>`;
+  }
+}
+
+// ---------- BAGIAN C: benchmark, tabel, grafik ----------
+async function benchmark() {
+  const out = document.getElementById('hasil-bench');
+  const status = document.getElementById('status');
+  const tombol = document.getElementById('btn-bench');
+  const sizes = document.getElementById('ukuran').value
+    .split(',').map(s => parseInt(s.trim())).filter(n => n > 0).sort((a, b) => a - b);
+  const iter = document.getElementById('b-iter').checked;
+  const rec = document.getElementById('b-rec').checked;
+  const linear = document.getElementById('b-lin').checked;
+
+  tombol.disabled = true;
+  status.textContent = ' Sedang mengukur, mohon tunggu...';
+  out.innerHTML = '';
+  try {
+    const d = await panggil('/api/benchmark', { sizes, iter, rec, linear });
+    hasilTerakhir = d.rows;
+    gambarHasil();
+    status.textContent = '';
+  } catch (e) {
+    status.textContent = '';
+    out.innerHTML = `<p class="error">${e.message}</p>`;
+  }
+  tombol.disabled = false;
+}
+
+function gambarHasil() {
+  const out = document.getElementById('hasil-bench');
+  let html = '<table><tr><th>n</th><th>Iteratif</th><th>Rekursif</th><th>Linear</th><th>Rekursif / Iteratif</th></tr>';
+  for (const r of hasilTerakhir) {
+    const rasio = (r.iter && r.rec) ? (r.rec / r.iter).toFixed(2) + 'x' : '-';
+    html += `<tr><td>${r.n}</td><td>${fmtNs(r.iter)}</td><td>${fmtNs(r.rec)}</td><td>${fmtNs(r.linear)}</td><td>${rasio}</td></tr>`;
+  }
+  html += '</table>';
+  html += `<div class="baris"><b>Skala sumbu Y:</b>
+    <label><input type="radio" name="skala" value="log" ${skala === 'log' ? 'checked' : ''} onchange="ubahSkala(this.value)"> Logaritmik</label>
+    <label><input type="radio" name="skala" value="lin" ${skala === 'lin' ? 'checked' : ''} onchange="ubahSkala(this.value)"> Linear</label>
+    <button onclick="unduhCSV()">Unduh CSV</button></div>`;
+  html += '<div id="grafik">' + buatGrafik() + '</div>';
+  html += '<p class="catatan">Pada skala linear, garis iteratif dan rekursif tampak rata karena linear scan jauh lebih lambat. Pakai skala logaritmik, atau matikan Linear, untuk membandingkan keduanya.</p>';
+  out.innerHTML = html;
+}
+
+function ubahSkala(nilai) {
+  skala = nilai;
+  document.getElementById('grafik').innerHTML = buatGrafik();
+}
+
+function buatGrafik() {
+  const W = 760, H = 420, kiri = 80, kanan = 30, atas = 40, bawah = 60;
+  const lebar = W - kiri - kanan, tinggi = H - atas - bawah;
+  const garis = [
+    { nama: 'Iteratif', kunci: 'iter', warna: '#2563eb' },
+    { nama: 'Rekursif', kunci: 'rec', warna: '#dc2626' },
+    { nama: 'Linear', kunci: 'linear', warna: '#16a34a' }
+  ].filter(g => hasilTerakhir.some(r => r[g.kunci] !== null));
+
+  const semua = [];
+  for (const r of hasilTerakhir) for (const g of garis) if (r[g.kunci] > 0) semua.push(r[g.kunci]);
+  if (semua.length === 0) return '';
+  const minY = Math.min(...semua), maxY = Math.max(...semua);
+  const eMin = Math.floor(Math.log10(minY));
+  let eMax = Math.ceil(Math.log10(maxY));
+  if (eMax === eMin) eMax = eMin + 1;
+  const maxN = hasilTerakhir[hasilTerakhir.length - 1].n;
+
+  const posY = v => skala === 'log'
+    ? atas + tinggi - (Math.log10(v) - eMin) / (eMax - eMin) * tinggi
+    : atas + tinggi - v / (maxY * 1.1) * tinggi;
+  const posX = n => kiri + n / maxN * lebar;
+
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="background:white;border:1px solid #d1d5db" font-size="12">`;
+  s += `<text x="${W / 2}" y="22" text-anchor="middle" font-size="15" font-weight="bold">Running time per pencarian (${skala === 'log' ? 'skala log' : 'skala linear'})</text>`;
+
+  // garis bantu dan label sumbu Y
+  const tanda = [];
+  if (skala === 'log') for (let e = eMin; e <= eMax; e++) tanda.push(Math.pow(10, e));
+  else for (let i = 0; i <= 5; i++) tanda.push(maxY * 1.1 * i / 5);
+  for (const v of tanda) {
+    const y = posY(v);
+    s += `<line x1="${kiri}" y1="${y}" x2="${W - kanan}" y2="${y}" stroke="#e5e7eb"/>`;
+    s += `<text x="${kiri - 6}" y="${y + 4}" text-anchor="end">${fmtNs(v)}</text>`;
+  }
+
+  // label sumbu X
+  for (let i = 0; i <= 5; i++) {
+    const n = maxN * i / 5;
+    s += `<text x="${posX(n)}" y="${atas + tinggi + 18}" text-anchor="middle">${Math.round(n)}</text>`;
+  }
+  s += `<text x="${kiri + lebar / 2}" y="${H - 22}" text-anchor="middle">Ukuran input (n)</text>`;
+  s += `<rect x="${kiri}" y="${atas}" width="${lebar}" height="${tinggi}" fill="none" stroke="#374151"/>`;
+
+  // garis data
+  for (const g of garis) {
+    const titik = hasilTerakhir.filter(r => r[g.kunci] > 0).map(r => [posX(r.n), posY(r[g.kunci])]);
+    s += `<polyline points="${titik.map(t => t.join(',')).join(' ')}" fill="none" stroke="${g.warna}" stroke-width="2"/>`;
+    for (const t of titik) s += `<circle cx="${t[0]}" cy="${t[1]}" r="3" fill="${g.warna}"/>`;
+  }
+
+  // legenda
+  garis.forEach((g, i) => {
+    const x = kiri + 10 + i * 110;
+    s += `<rect x="${x}" y="${atas + 8}" width="12" height="12" fill="${g.warna}"/>`;
+    s += `<text x="${x + 16}" y="${atas + 18}">${g.nama}</text>`;
+  });
+  return s + '</svg>';
+}
+
+function unduhCSV() {
+  let csv = 'n,iteratif_ns,rekursif_ns,linear_ns\n';
+  for (const r of hasilTerakhir) csv += [r.n, r.iter ?? '', r.rec ?? '', r.linear ?? ''].join(',') + '\n';
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = 'hasil_benchmark_web.csv';
+  a.click();
+}
+</script>
+</body>
+</html>
